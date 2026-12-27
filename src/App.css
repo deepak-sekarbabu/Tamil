@@ -241,10 +241,12 @@
 .progress-track span,
 .quiz-track span {
   display: block;
+  width: 100%;
   height: 100%;
+  transform-origin: left center;
   border-radius: inherit;
   background: #8a9d70;
-  transition: width 220ms ease;
+  transition: transform 220ms ease;
 }
 
 .progress-groups {
@@ -347,13 +349,14 @@
 
 .category-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 17px;
 }
 
 .category-tab {
   display: flex;
+  min-width: 0;
   min-height: 66px;
   align-items: center;
   gap: 12px;
@@ -386,6 +389,7 @@
 
 .tab-copy {
   display: grid;
+  min-width: 0;
   gap: 3px;
 }
 
@@ -597,9 +601,9 @@
 
 .trace-board {
   position: relative;
-  width: 100%;
-  max-width: 280px;
+  width: min(100%, 280px);
   aspect-ratio: 1;
+  container-type: inline-size;
   margin: 10px auto 0;
   overflow: hidden;
   border: 1px dashed #cfd8c6;
@@ -615,6 +619,7 @@
   color: transparent;
   font-family: var(--tamil);
   font-size: 172px;
+  font-size: 61.43cqw;
   line-height: 1;
   background-image: radial-gradient(circle, #b9c6ae 1.35px, transparent 1.5px);
   background-position: center;
@@ -629,6 +634,7 @@
 .trace-canvas {
   position: absolute;
   inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   cursor: crosshair;
@@ -637,6 +643,7 @@
 
 .trace-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 9px;
@@ -646,25 +653,36 @@
 .pen-colors {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
 }
 
 .pen-color {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.pen-color::before {
   width: 22px;
   height: 22px;
-  padding: 0;
   border: 2px solid #fffefa;
   border-radius: 50%;
   background: var(--pen-color);
   box-shadow: 0 0 0 1px #d6d8ce;
+  content: '';
 }
 
-.pen-color.selected {
+.pen-color.selected::before {
   box-shadow: 0 0 0 2px var(--ink);
 }
 
 .clear-button {
-  min-height: 30px;
+  min-height: 44px;
   padding: 0 13px;
   border: 1px solid #d9dfcf;
   border-radius: 5px;
@@ -672,6 +690,40 @@
   color: var(--green);
   font-size: 9px;
   font-weight: 600;
+}
+
+.trace-keyboard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.trace-keyboard label {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 9px;
+  text-align: center;
+}
+
+.trace-keyboard input {
+  width: 58px;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid #d9dfcf;
+  border-radius: 5px;
+  background: #fffefa;
+  color: var(--ink);
+  font-family: var(--tamil);
+  font-size: 20px;
+  text-align: center;
+}
+
+.trace-keyboard input:focus-visible {
+  outline: 2px solid #688468;
+  outline-offset: 2px;
 }
 
 .clear-button:hover {
@@ -1196,11 +1248,20 @@
 }
 
 .audio-credits {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
   color: var(--green);
   font-size: 9px;
 }
 
+.brand {
+  min-height: 44px;
+}
+
 button {
+  min-width: 44px;
+  min-height: 44px;
   font: inherit;
   cursor: pointer;
 }
@@ -1398,22 +1459,59 @@ a:focus-visible {
     grid-template-columns: repeat(2, minmax(72px, 1fr));
   }
 
+  .mode-switch {
+    flex-wrap: wrap;
+  }
+
   .site-footer {
     gap: 8px;
     font-size: 8px;
   }
 }
 
+@media (max-width: 420px) {
+  .site-header {
+    flex-wrap: wrap;
+    padding-top: 8px;
+  }
+
+  .main-nav {
+    order: 1;
+    flex: 0 0 100%;
+    align-self: auto;
+    justify-content: space-between;
+    gap: 4px;
+    margin: 0;
+  }
+
+  .nav-link {
+    flex: 1;
+    justify-content: center;
+    padding: 0 2px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+  html {
+    scroll-behavior: auto;
+  }
+
+  .primary-button:hover {
+    transform: none;
+  }
+
+  .primary-button,
+  .category-tab,
+  .letter-tile,
+  .quiz-option,
+  .progress-track span,
+  .quiz-track span {
+    transition: none;
   }
 
   .confetti-piece {
     animation: none;
-    opacity: 0;
+    opacity: 0.75;
+    transform: translate(var(--x), var(--y)) rotate(var(--turn));
   }
 }

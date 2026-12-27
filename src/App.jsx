@@ -34,6 +34,60 @@ function makeQuiz(letters, mode = 'sound') {
   }
 }
 
+function scoreCanvasTrace(canvas, glyph, fontSize) {
+  const tracePixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+  const guideCanvas = document.createElement('canvas')
+  guideCanvas.width = canvas.width
+  guideCanvas.height = canvas.height
+  const guideContext = guideCanvas.getContext('2d')
+  guideContext.fillStyle = '#000'
+  guideContext.font = `${fontSize}px "Nirmala UI", Latha, "Arial Unicode MS", sans-serif`
+  guideContext.textAlign = 'center'
+  guideContext.textBaseline = 'middle'
+  guideContext.fillText(glyph, canvas.width / 2, canvas.height / 2)
+  const guidePixels = guideContext.getImageData(0, 0, canvas.width, canvas.height).data
+  return calculateTraceScore(tracePixels, guidePixels)
+}
+
+function KeyboardTraceInput({ canvasRef, glyph, fontSize, penColor, onScore, disabled = false }) {
+  const [typedGlyph, setTypedGlyph] = useState('')
+
+  function useTypedGlyph(event) {
+    event.preventDefault()
+    const text = typedGlyph.trim()
+    if (!text || disabled) return
+
+    const canvas = canvasRef.current
+    const context = canvas.getContext('2d')
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = penColor
+    context.font = `${fontSize}px "Nirmala UI", Latha, "Arial Unicode MS", sans-serif`
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillText(text, canvas.width / 2, canvas.height / 2)
+    onScore(scoreCanvasTrace(canvas, glyph, fontSize))
+  }
+
+  return (
+    <form className="trace-keyboard" onSubmit={useTypedGlyph}>
+      <label htmlFor={`trace-input-${fontSize}`}>Type a letter · எழுத்தை உள்ளிடு</label>
+      <input
+        id={`trace-input-${fontSize}`}
+        type="text"
+        lang="ta"
+        maxLength="2"
+        value={typedGlyph}
+        disabled={disabled}
+        aria-label={`Type ${glyph} for keyboard tracing`}
+        onChange={(event) => setTypedGlyph(event.target.value)}
+      />
+      <button type="submit" className="clear-button" disabled={disabled || !typedGlyph.trim()}>
+        Use typed letter · உள்ளிடு
+      </button>
+    </form>
+  )
+}
+
 function TraceCanvas({ glyph }) {
   const canvasRef = useRef(null)
   const drawing = useRef(false)
@@ -88,20 +142,9 @@ function TraceCanvas({ glyph }) {
   }
 
   function stop() {
+    if (!drawing.current) return
     drawing.current = false
-    const canvas = canvasRef.current
-    const tracePixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
-    const guideCanvas = document.createElement('canvas')
-    guideCanvas.width = canvas.width
-    guideCanvas.height = canvas.height
-    const guideContext = guideCanvas.getContext('2d')
-    guideContext.fillStyle = '#000'
-    guideContext.font = '172px "Nirmala UI", Latha, "Arial Unicode MS", sans-serif'
-    guideContext.textAlign = 'center'
-    guideContext.textBaseline = 'middle'
-    guideContext.fillText(glyph, canvas.width / 2, canvas.height / 2)
-    const guidePixels = guideContext.getImageData(0, 0, canvas.width, canvas.height).data
-    setScore(calculateTraceScore(tracePixels, guidePixels))
+    setScore(scoreCanvasTrace(canvasRef.current, glyph, 172))
   }
 
   function clear() {
@@ -119,6 +162,7 @@ function TraceCanvas({ glyph }) {
           className="trace-canvas"
           width="280"
           height="280"
+          role="img"
           aria-label={`Trace ${glyph}`}
           onPointerDown={start}
           onPointerMove={move}
@@ -126,8 +170,15 @@ function TraceCanvas({ glyph }) {
           onPointerCancel={stop}
         />
       </div>
+      <KeyboardTraceInput
+        canvasRef={canvasRef}
+        glyph={glyph}
+        fontSize={172}
+        penColor={penColor}
+        onScore={setScore}
+      />
       <div className="trace-actions">
-        <div className="pen-colors" aria-label="Writing color">
+        <div className="pen-colors" role="group" aria-label="Writing color">
           {penColors.map((color) => (
             <button
               key={color.value}
@@ -207,18 +258,7 @@ function QuizWritingAnswer({ glyph, onSubmit }) {
     if (!drawing.current) return
     drawing.current = false
     const canvas = canvasRef.current
-    const tracePixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
-    const guideCanvas = document.createElement('canvas')
-    guideCanvas.width = canvas.width
-    guideCanvas.height = canvas.height
-    const guideContext = guideCanvas.getContext('2d')
-    guideContext.fillStyle = '#000'
-    guideContext.font = '92px "Nirmala UI", Latha, "Arial Unicode MS", sans-serif'
-    guideContext.textAlign = 'center'
-    guideContext.textBaseline = 'middle'
-    guideContext.fillText(glyph, canvas.width / 2, canvas.height / 2)
-    const guidePixels = guideContext.getImageData(0, 0, canvas.width, canvas.height).data
-    setScore(calculateTraceScore(tracePixels, guidePixels))
+    setScore(scoreCanvasTrace(canvas, glyph, 92))
   }
 
   function clear() {
@@ -241,6 +281,7 @@ function QuizWritingAnswer({ glyph, onSubmit }) {
           ref={canvasRef}
           width="280"
           height="160"
+          role="img"
           aria-label="Write your answer here"
           onPointerDown={start}
           onPointerMove={move}
@@ -248,6 +289,14 @@ function QuizWritingAnswer({ glyph, onSubmit }) {
           onPointerCancel={stop}
         />
       </div>
+      <KeyboardTraceInput
+        canvasRef={canvasRef}
+        glyph={glyph}
+        fontSize={92}
+        penColor={defaultPenColor}
+        onScore={setScore}
+        disabled={submitted}
+      />
       <div className="quiz-writing-actions">
         <button className="clear-button" type="button" onClick={clear} disabled={submitted}>
           Clear · அழி
@@ -361,6 +410,20 @@ function App() {
     setQuiz(makeQuiz(category.letters, quiz.mode))
   }
 
+  function handleCategoryKeyDown(event, index) {
+    let nextIndex
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % categories.length
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + categories.length) % categories.length
+    else if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = categories.length - 1
+    else return
+
+    event.preventDefault()
+    const nextCategory = categories[nextIndex]
+    selectCategory(nextCategory.id)
+    document.getElementById(`tab-${nextCategory.id}`).focus()
+  }
+
   return (
     <div className="app-shell">
       <audio
@@ -379,18 +442,21 @@ function App() {
         <nav className="main-nav" aria-label="Main navigation">
           <button
             className={view === 'learn' ? 'nav-link active' : 'nav-link'}
+            type="button"
             onClick={() => setView('learn')}
           >
             Learn <span lang="ta">கற்க</span>
           </button>
           <button
             className={view === 'write' ? 'nav-link active' : 'nav-link'}
+            type="button"
             onClick={() => setView('write')}
           >
             Write <span lang="ta">எழுது</span>
           </button>
           <button
             className={view === 'practice' ? 'nav-link active' : 'nav-link'}
+            type="button"
             onClick={() => setView('practice')}
           >
             Practice <span lang="ta">பயிற்சி</span>
@@ -416,28 +482,31 @@ function App() {
               </p>
             </div>
             <div className="mode-switch" role="group" aria-label="Learning activity">
-              <button className={view === 'learn' ? 'mode-button selected' : 'mode-button'} onClick={() => setView('learn')}>
+              <button type="button" aria-pressed={view === 'learn'} className={view === 'learn' ? 'mode-button selected' : 'mode-button'} onClick={() => setView('learn')}>
                 Learn · கற்க
               </button>
-              <button className={view === 'write' ? 'mode-button selected' : 'mode-button'} onClick={() => setView('write')}>
+              <button type="button" aria-pressed={view === 'write'} className={view === 'write' ? 'mode-button selected' : 'mode-button'} onClick={() => setView('write')}>
                 Write · எழுது
               </button>
-              <button className={view === 'practice' ? 'mode-button selected' : 'mode-button'} onClick={() => setView('practice')}>
+              <button type="button" aria-pressed={view === 'practice'} className={view === 'practice' ? 'mode-button selected' : 'mode-button'} onClick={() => setView('practice')}>
                 Practice · பயிற்சி <span aria-hidden="true">↗</span>
               </button>
             </div>
           </div>
 
           <div className="category-tabs" role="tablist" aria-label="Tamil letter groups">
-            {categories.map((item) => (
+            {categories.map((item, index) => (
               <button
                 key={item.id}
                 id={`tab-${item.id}`}
+                type="button"
                 role="tab"
                 aria-selected={activeCategoryId === item.id}
-                aria-controls={`panel-${item.id}`}
+                aria-controls={activeCategoryId === item.id ? `panel-${item.id}` : undefined}
+                tabIndex={activeCategoryId === item.id ? 0 : -1}
                 className={activeCategoryId === item.id ? 'category-tab selected' : 'category-tab'}
                 onClick={() => selectCategory(item.id)}
+                onKeyDown={(event) => handleCategoryKeyDown(event, index)}
               >
                 <span className="tab-symbol" lang="ta">{item.letters[0].glyph}</span>
                 <span className="tab-copy">
@@ -538,7 +607,12 @@ function App() {
               )}
             </div>
           ) : (
-            <div className="quiz-panel">
+            <div
+              className="quiz-panel"
+              id={`panel-${category.id}`}
+              role="tabpanel"
+              aria-labelledby={`tab-${category.id}`}
+            >
               <div className="quiz-modes" role="group" aria-label="Choose a practice activity">
                 {practiceModes.map((mode) => (
                   <button
@@ -561,7 +635,7 @@ function App() {
                       <span>{quiz.correct} correct · சரி</span>
                     </div>
                     <div className="quiz-track">
-                      <span style={{ width: `${((quiz.questionIndex + 1) / quiz.questions.length) * 100}%` }} />
+                      <span style={{ transform: `scaleX(${(quiz.questionIndex + 1) / quiz.questions.length})` }} />
                     </div>
                     <p className="quiz-prompt">
                       {quiz.mode === 'sound'
