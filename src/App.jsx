@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { audioSources } from './audioSources.js'
 import { categories, createQuizQuestion, createSequenceQuestion } from './learningData.js'
+import { readScore, readSetting, writeSetting } from './storage.js'
 import { writingSteps } from './writingData.js'
 import { calculateTraceScore } from './writingScore.js'
 import './App.css'
@@ -16,8 +17,84 @@ const practiceModes = [
 ]
 
 function readCompletedLessons() {
-  const saved = localStorage.getItem(completedStorageKey) ?? ''
+  const saved = readSetting(completedStorageKey) ?? ''
   return saved.split(',').filter((id) => categories.some((category) => category.id === id))
+}
+
+function useCanvasDrawing({ canvasRef, disabled = false, lineWidth, color, onStrokeEnd }) {
+  const activePointer = useRef(null)
+  const strokeRect = useRef(null)
+
+  const cancel = useCallback(() => {
+    const canvas = canvasRef.current
+    const pointerId = activePointer.current
+    activePointer.current = null
+    strokeRect.current = null
+    if (canvas && pointerId !== null && canvas.hasPointerCapture?.(pointerId)) {
+      canvas.releasePointerCapture?.(pointerId)
+    }
+  }, [canvasRef])
+
+  useEffect(() => {
+    window.addEventListener('blur', cancel)
+    return () => {
+      window.removeEventListener('blur', cancel)
+      cancel()
+    }
+  }, [cancel])
+
+  function point(event, rect) {
+    const canvas = canvasRef.current
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    }
+  }
+
+  function start(event) {
+    if (disabled || activePointer.current !== null) return
+    const canvas = canvasRef.current
+    const ctx = canvas.getContext('2d')
+    const rect = canvas.getBoundingClientRect()
+    strokeRect.current = rect
+    const { x, y } = point(event, rect)
+    try {
+      canvas.setPointerCapture(event.pointerId)
+    } catch {
+      // Drawing still works without capture while the pointer stays over the canvas.
+    }
+    activePointer.current = event.pointerId
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = lineWidth
+    ctx.strokeStyle = color
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(x, y)
+    ctx.stroke()
+  }
+
+  function move(event) {
+    if (event.pointerId !== activePointer.current || !strokeRect.current) return
+    const ctx = canvasRef.current.getContext('2d')
+    const { x, y } = point(event, strokeRect.current)
+    ctx.lineTo(x, y)
+    ctx.stroke()
+  }
+
+  function stop(event) {
+    if (event.pointerId !== activePointer.current) return
+    cancel()
+    onStrokeEnd()
+  }
+
+  return {
+    onPointerDown: start,
+    onPointerMove: move,
+    onPointerUp: stop,
+    onPointerCancel: stop,
+    onLostPointerCapture: stop,
+  }
 }
 
 function makeQuiz(letters, mode = 'sound') {
@@ -34,18 +111,33 @@ function makeQuiz(letters, mode = 'sound') {
   }
 }
 
-function scoreCanvasTrace(canvas, glyph, fontSize) {
-  const tracePixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+const guidePixelsCache = new Map()
+
+function getGuidePixels(glyph, fontSize, width, height) {
+  const key = `${glyph}:${fontSize}:${width}x${height}`
+  let pixels = guidePixelsCache.get(key)
+  if (pixels) return pixels
+
   const guideCanvas = document.createElement('canvas')
-  guideCanvas.width = canvas.width
-  guideCanvas.height = canvas.height
+  guideCanvas.width = width
+  guideCanvas.height = height
   const guideContext = guideCanvas.getContext('2d')
   guideContext.fillStyle = '#000'
   guideContext.font = `${fontSize}px "Nirmala UI", Latha, "Arial Unicode MS", sans-serif`
   guideContext.textAlign = 'center'
   guideContext.textBaseline = 'middle'
-  guideContext.fillText(glyph, canvas.width / 2, canvas.height / 2)
-  const guidePixels = guideContext.getImageData(0, 0, canvas.width, canvas.height).data
+  guideContext.fillText(glyph, width / 2, height / 2)
+  pixels = guideContext.getImageData(0, 0, width, height).data
+
+  // Bound cache memory on low-end devices; most sessions trace a handful of glyphs.
+  if (guidePixelsCache.size >= 12) guidePixelsCache.delete(guidePixelsCache.keys().next().value)
+  guidePixelsCache.set(key, pixels)
+  return pixels
+}
+
+function scoreCanvasTrace(canvas, glyph, fontSize) {
+  const tracePixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+  const guidePixels = getGuidePixels(glyph, fontSize, canvas.width, canvas.height)
   return calculateTraceScore(tracePixels, guidePixels)
 }
 
@@ -90,7 +182,6 @@ function KeyboardTraceInput({ canvasRef, glyph, fontSize, penColor, onScore, dis
 
 function TraceCanvas({ glyph }) {
   const canvasRef = useRef(null)
-  const drawing = useRef(false)
   const [score, setScore] = useState(null)
   const penColors = [
     { name: 'Red', value: '#b84b4b' },
@@ -100,51 +191,19 @@ function TraceCanvas({ glyph }) {
     { name: 'Dark pink', value: '#c96f91' },
   ]
   const [penColor, setPenColor] = useState(() => {
-    const saved = localStorage.getItem(penColorStorageKey)
+    const saved = readSetting(penColorStorageKey)
     return penColors.some((color) => color.value === saved) ? saved : defaultPenColor
+  })
+  const drawing = useCanvasDrawing({
+    canvasRef,
+    lineWidth: 9,
+    color: penColor,
+    onStrokeEnd: () => setScore(scoreCanvasTrace(canvasRef.current, glyph, 172)),
   })
 
   function selectPenColor(value) {
-    localStorage.setItem(penColorStorageKey, value)
+    writeSetting(penColorStorageKey, value)
     setPenColor(value)
-  }
-
-  function point(event) {
-    const canvas = canvasRef.current
-    const rect = canvas.getBoundingClientRect()
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
-      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
-    }
-  }
-
-  function start(event) {
-    const ctx = canvasRef.current.getContext('2d')
-    const { x, y } = point(event)
-    event.currentTarget.setPointerCapture(event.pointerId)
-    drawing.current = true
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 9
-    ctx.strokeStyle = penColor
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(x, y)
-    ctx.stroke()
-  }
-
-  function move(event) {
-    if (!drawing.current) return
-    const ctx = canvasRef.current.getContext('2d')
-    const { x, y } = point(event)
-    ctx.lineTo(x, y)
-    ctx.stroke()
-  }
-
-  function stop() {
-    if (!drawing.current) return
-    drawing.current = false
-    setScore(scoreCanvasTrace(canvasRef.current, glyph, 172))
   }
 
   function clear() {
@@ -164,10 +223,7 @@ function TraceCanvas({ glyph }) {
           height="280"
           role="img"
           aria-label={`Trace ${glyph}`}
-          onPointerDown={start}
-          onPointerMove={move}
-          onPointerUp={stop}
-          onPointerCancel={stop}
+          {...drawing}
         />
       </div>
       <KeyboardTraceInput
@@ -216,50 +272,15 @@ function ConfettiBurst() {
 
 function QuizWritingAnswer({ glyph, onSubmit }) {
   const canvasRef = useRef(null)
-  const drawing = useRef(false)
   const [score, setScore] = useState(null)
   const [submitted, setSubmitted] = useState(false)
-
-  function point(event) {
-    const canvas = canvasRef.current
-    const rect = canvas.getBoundingClientRect()
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
-      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
-    }
-  }
-
-  function start(event) {
-    if (submitted) return
-    const canvas = canvasRef.current
-    const ctx = canvas.getContext('2d')
-    const { x, y } = point(event)
-    event.currentTarget.setPointerCapture(event.pointerId)
-    drawing.current = true
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 8
-    ctx.strokeStyle = defaultPenColor
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(x, y)
-    ctx.stroke()
-  }
-
-  function move(event) {
-    if (!drawing.current) return
-    const ctx = canvasRef.current.getContext('2d')
-    const { x, y } = point(event)
-    ctx.lineTo(x, y)
-    ctx.stroke()
-  }
-
-  function stop() {
-    if (!drawing.current) return
-    drawing.current = false
-    const canvas = canvasRef.current
-    setScore(scoreCanvasTrace(canvas, glyph, 92))
-  }
+  const drawing = useCanvasDrawing({
+    canvasRef,
+    disabled: submitted,
+    lineWidth: 8,
+    color: defaultPenColor,
+    onStrokeEnd: () => setScore(scoreCanvasTrace(canvasRef.current, glyph, 92)),
+  })
 
   function clear() {
     const canvas = canvasRef.current
@@ -268,7 +289,7 @@ function QuizWritingAnswer({ glyph, onSubmit }) {
   }
 
   function checkAnswer() {
-    if (score === null) return
+    if (score === null || submitted) return
     setSubmitted(true)
     onSubmit(score)
   }
@@ -283,10 +304,7 @@ function QuizWritingAnswer({ glyph, onSubmit }) {
           height="160"
           role="img"
           aria-label="Write your answer here"
-          onPointerDown={start}
-          onPointerMove={move}
-          onPointerUp={stop}
-          onPointerCancel={stop}
+          {...drawing}
         />
       </div>
       <KeyboardTraceInput
@@ -317,10 +335,9 @@ function App() {
   const [view, setView] = useState('learn')
   const [completedLessons, setCompletedLessons] = useState(readCompletedLessons)
   const [audioError, setAudioError] = useState('')
+  const [soundPulse, setSoundPulse] = useState(0)
   const audioRef = useRef(null)
-  const [bestScore, setBestScore] = useState(() =>
-    Number(localStorage.getItem('tamil-best-score-uyir') ?? 0),
-  )
+  const [bestScore, setBestScore] = useState(() => readScore('tamil-best-score-uyir'))
   const [quiz, setQuiz] = useState(() => makeQuiz(categories[0].letters))
 
   const category = categories.find((item) => item.id === activeCategoryId)
@@ -343,14 +360,17 @@ function App() {
 
   function playLetter(letter) {
     setActiveLetterId(letter.id)
+    setSoundPulse((pulse) => pulse + 1)
     playAudio(letter)
   }
 
   function selectCategory(id) {
     const nextCategory = categories.find((item) => item.id === id)
+    setAudioError('')
+    setSoundPulse(0)
     setActiveCategoryId(id)
     setActiveLetterId(nextCategory.letters[0].id)
-    setBestScore(Number(localStorage.getItem(`tamil-best-score-${id}`) ?? 0))
+    setBestScore(readScore(`tamil-best-score-${id}`))
     setQuiz(makeQuiz(nextCategory.letters, quiz.mode))
   }
 
@@ -362,38 +382,36 @@ function App() {
   function markLessonComplete() {
     if (completedLessons.includes(category.id)) return
     const nextCompletedLessons = [...completedLessons, category.id]
-    localStorage.setItem(completedStorageKey, nextCompletedLessons.join(','))
+    writeSetting(completedStorageKey, nextCompletedLessons.join(','))
     setCompletedLessons(nextCompletedLessons)
   }
 
   function answerQuestion(letter) {
-    if (quiz.selectedId !== null) return
-
-    const isCorrect = letter.id === question.answer.id
-    const nextCorrect = quiz.correct + Number(isCorrect)
-    setQuiz({ ...quiz, selectedId: letter.id, correct: nextCorrect })
+    setQuiz((current) => {
+      if (current.selectedId !== null) return current
+      const isCorrect = letter.id === current.questions[current.questionIndex].answer.id
+      return { ...current, selectedId: letter.id, correct: current.correct + Number(isCorrect) }
+    })
   }
 
   function answerWritingScore(score) {
-    if (quiz.selectedId !== null) return
-
-    const isCorrect = score >= writingQuizPassScore
-    setQuiz({
-      ...quiz,
-      selectedId: isCorrect ? question.answer.id : 'writing-answer',
-      correct: quiz.correct + Number(isCorrect),
-      answerScore: score,
+    setQuiz((current) => {
+      if (current.selectedId !== null) return current
+      const isCorrect = score >= writingQuizPassScore
+      return {
+        ...current,
+        selectedId: isCorrect ? current.questions[current.questionIndex].answer.id : 'writing-answer',
+        correct: current.correct + Number(isCorrect),
+        answerScore: score,
+      }
     })
   }
 
   function goToNextQuestion() {
     if (quiz.questionIndex === quiz.questions.length - 1) {
       const scoreKey = `tamil-best-score-${category.id}`
-      const nextBestScore = Math.max(
-        Number(localStorage.getItem(scoreKey) ?? 0),
-        quiz.correct,
-      )
-      localStorage.setItem(scoreKey, String(nextBestScore))
+      const nextBestScore = Math.max(readScore(scoreKey), quiz.correct)
+      writeSetting(scoreKey, String(nextBestScore))
       setBestScore(nextBestScore)
       setQuiz({ ...quiz, finished: true })
       return
@@ -520,6 +538,7 @@ function App() {
 
           {view !== 'practice' ? (
             <div
+              key={`${view}-${category.id}`}
               className={view === 'write' ? 'learning-panel write-panel' : 'learning-panel'}
               id={`panel-${category.id}`}
               role="tabpanel"
@@ -533,23 +552,32 @@ function App() {
                   <p className="lesson-tamil" lang="ta">{category.tamilDescription}</p>
                 </div>
                 <div className={`letter-grid ${category.id}`} aria-label={`${category.title} letters`}>
-                  {category.letters.map((letter, index) => (
-                    <button
-                      className={activeLetter.id === letter.id ? 'letter-tile selected' : 'letter-tile'}
-                      key={letter.id}
-                      onClick={() => playLetter(letter)}
-                      aria-label={`${letter.glyph}, ${letter.roman}, play pronunciation`}
-                      aria-pressed={activeLetter.id === letter.id}
-                    >
-                      <span className="tile-index">{String(index + 1).padStart(2, '0')}</span>
-                      <span className="tile-glyph" lang="ta">{letter.glyph}</span>
-                      <span className="tile-sound">{letter.roman}</span>
-                    </button>
-                  ))}
+                  {category.letters.map((letter, index) => {
+                    const isActive = activeLetter.id === letter.id
+                    return (
+                      <button
+                        className={isActive ? 'letter-tile selected' : 'letter-tile'}
+                        key={letter.id}
+                        onClick={() => playLetter(letter)}
+                        aria-label={`${letter.glyph}, ${letter.roman}, play pronunciation`}
+                        aria-pressed={isActive}
+                      >
+                        {isActive && soundPulse > 0 && <span className="tile-ripple" key={soundPulse} aria-hidden="true" />}
+                        <span className="tile-index">{String(index + 1).padStart(2, '0')}</span>
+                        <span className="tile-glyph" lang="ta">{letter.glyph}</span>
+                        <span className="tile-sound">{letter.roman}</span>
+                      </button>
+                    )
+                  })}
                 </div>
-                <p className="audio-hint" aria-live="polite">
-                  {audioError || 'Choose a letter to hear its pronunciation. · எழுத்தின் ஒலியைக் கேட்கத் தேர்ந்தெடுக்கவும்.'}
-                </p>
+                <div className={audioError ? 'audio-hint error' : 'audio-hint'} aria-live="polite">
+                  <span>{audioError || 'Choose a letter to hear its pronunciation. · எழுத்தின் ஒலியைக் கேட்கத் தேர்ந்தெடுக்கவும்.'}</span>
+                  {audioError && (
+                    <button type="button" className="clear-button" onClick={() => playAudio(activeLetter)}>
+                      Try again · <span lang="ta">மீண்டும் முயற்சி</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {view === 'write' ? (
@@ -583,7 +611,7 @@ function App() {
                       <span> / {String(category.letters.length).padStart(2, '0')}</span>
                     </span>
                   </div>
-                  <div className="detail-glyph" lang="ta">{activeLetter.glyph}</div>
+                  <div className="detail-glyph" key={activeLetter.id} lang="ta">{activeLetter.glyph}</div>
                   <p className="detail-pronunciation">{activeLetter.roman}</p>
                   <h4>{activeLetter.title}</h4>
                   <p className="detail-tamil" lang="ta">{activeLetter.tamilTitle}</p>
@@ -608,6 +636,7 @@ function App() {
             </div>
           ) : (
             <div
+              key={`${view}-${category.id}`}
               className="quiz-panel"
               id={`panel-${category.id}`}
               role="tabpanel"
@@ -629,7 +658,7 @@ function App() {
               </div>
               {!quiz.finished ? (
                 <>
-                  <div className="quiz-main">
+                  <div className="quiz-main" key={`${quiz.mode}-${quiz.questionIndex}`}>
                     <div className="quiz-progress-row">
                       <span>TRY {String(quiz.questionIndex + 1).padStart(2, '0')} · முயற்சி <span className="muted">/ 05</span></span>
                       <span>{quiz.correct} correct · சரி</span>
@@ -649,7 +678,14 @@ function App() {
                         <button className="quiz-listen-button" type="button" onClick={() => playAudio(question.answer)}>
                           <span aria-hidden="true">♫</span> Listen again · மீண்டும் கேள்
                         </button>
-                        {audioError && <p className="quiz-audio-error" role="status">{audioError}</p>}
+                        {audioError && (
+                          <div className="quiz-audio-error" role="status">
+                            <span>{audioError}</span>
+                            <button type="button" className="clear-button" onClick={() => playAudio(question.answer)}>
+                              Try again · <span lang="ta">மீண்டும் முயற்சி</span>
+                            </button>
+                          </div>
+                        )}
                       </>
                     ) : quiz.mode === 'sequence' ? (
                       <>
