@@ -515,6 +515,14 @@
   gap: 7px;
 }
 
+.letter-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 9px;
+}
+
 .letter-tile {
   position: relative;
   display: flex;
@@ -741,6 +749,14 @@
   margin-top: 9px;
 }
 
+.trace-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 9px;
+}
+
 .pen-colors {
   display: flex;
   align-items: center;
@@ -783,40 +799,6 @@
   font-size: 9px;
   font-weight: 600;
   transition: background 140ms ease;
-}
-
-.trace-keyboard {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.trace-keyboard label {
-  flex-basis: 100%;
-  color: var(--muted);
-  font-size: 9px;
-  text-align: center;
-}
-
-.trace-keyboard input {
-  width: 58px;
-  min-width: 44px;
-  min-height: 44px;
-  border: 1px solid #d9dfcf;
-  border-radius: 5px;
-  background: #fffefa;
-  color: var(--ink);
-  font-family: var(--tamil);
-  font-size: 20px;
-  text-align: center;
-}
-
-.trace-keyboard input:focus-visible {
-  outline: 2px solid #688468;
-  outline-offset: 2px;
 }
 
 .clear-button:hover {

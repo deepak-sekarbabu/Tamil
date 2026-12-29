@@ -141,46 +141,7 @@ function scoreCanvasTrace(canvas, glyph, fontSize) {
   return calculateTraceScore(tracePixels, guidePixels)
 }
 
-function KeyboardTraceInput({ canvasRef, glyph, fontSize, penColor, onScore, disabled = false }) {
-  const [typedGlyph, setTypedGlyph] = useState('')
-
-  function useTypedGlyph(event) {
-    event.preventDefault()
-    const text = typedGlyph.trim()
-    if (!text || disabled) return
-
-    const canvas = canvasRef.current
-    const context = canvas.getContext('2d')
-    context.clearRect(0, 0, canvas.width, canvas.height)
-    context.fillStyle = penColor
-    context.font = `${fontSize}px "Nirmala UI", Latha, "Arial Unicode MS", sans-serif`
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    context.fillText(text, canvas.width / 2, canvas.height / 2)
-    onScore(scoreCanvasTrace(canvas, glyph, fontSize))
-  }
-
-  return (
-    <form className="trace-keyboard" onSubmit={useTypedGlyph}>
-      <label htmlFor={`trace-input-${fontSize}`}>Type a letter · எழுத்தை உள்ளிடு</label>
-      <input
-        id={`trace-input-${fontSize}`}
-        type="text"
-        lang="ta"
-        maxLength="2"
-        value={typedGlyph}
-        disabled={disabled}
-        aria-label={`Type ${glyph} for keyboard tracing`}
-        onChange={(event) => setTypedGlyph(event.target.value)}
-      />
-      <button type="submit" className="clear-button" disabled={disabled || !typedGlyph.trim()}>
-        Use typed letter · உள்ளிடு
-      </button>
-    </form>
-  )
-}
-
-function TraceCanvas({ glyph }) {
+function TraceCanvas({ glyph, onPrevious, onNext, hasPrevious, hasNext }) {
   const canvasRef = useRef(null)
   const [score, setScore] = useState(null)
   const penColors = [
@@ -226,13 +187,14 @@ function TraceCanvas({ glyph }) {
           {...drawing}
         />
       </div>
-      <KeyboardTraceInput
-        canvasRef={canvasRef}
-        glyph={glyph}
-        fontSize={172}
-        penColor={penColor}
-        onScore={setScore}
-      />
+      <div className="trace-navigation" aria-label="Navigate letters">
+        <button type="button" className="clear-button" onClick={onPrevious} disabled={!hasPrevious}>
+          ← Previous · முன்னது
+        </button>
+        <button type="button" className="clear-button" onClick={onNext} disabled={!hasNext}>
+          Next · அடுத்து →
+        </button>
+      </div>
       <div className="trace-actions">
         <div className="pen-colors" role="group" aria-label="Writing color">
           {penColors.map((color) => (
@@ -307,14 +269,6 @@ function QuizWritingAnswer({ glyph, onSubmit }) {
           {...drawing}
         />
       </div>
-      <KeyboardTraceInput
-        canvasRef={canvasRef}
-        glyph={glyph}
-        fontSize={92}
-        penColor={defaultPenColor}
-        onScore={setScore}
-        disabled={submitted}
-      />
       <div className="quiz-writing-actions">
         <button className="clear-button" type="button" onClick={clear} disabled={submitted}>
           Clear · அழி
@@ -336,12 +290,14 @@ function App() {
   const [completedLessons, setCompletedLessons] = useState(readCompletedLessons)
   const [audioError, setAudioError] = useState('')
   const [soundPulse, setSoundPulse] = useState(0)
+  const [isAutoPlaying, setIsAutoPlaying] = useState(false)
   const audioRef = useRef(null)
   const [bestScore, setBestScore] = useState(() => readScore('tamil-best-score-uyir'))
   const [quiz, setQuiz] = useState(() => makeQuiz(categories[0].letters))
 
   const category = categories.find((item) => item.id === activeCategoryId)
   const activeLetter = category.letters.find((letter) => letter.id === activeLetterId)
+  const activeLetterIndex = category.letters.findIndex((letter) => letter.id === activeLetterId)
   const question = quiz?.questions[quiz.questionIndex]
 
   function playAudio(letter) {
@@ -354,8 +310,31 @@ function App() {
     audio.play().catch((error) => {
       if (error.name !== 'AbortError') {
         setAudioError('Could not play this letter audio. · இந்த எழுத்தின் ஒலியை இயக்க முடியவில்லை.')
+        setIsAutoPlaying(false)
       }
     })
+  }
+
+  function stopAutoPlay() {
+    if (isAutoPlaying) audioRef.current?.pause()
+    setIsAutoPlaying(false)
+  }
+
+  function toggleAutoPlay() {
+    if (isAutoPlaying) {
+      stopAutoPlay()
+      return
+    }
+
+    setIsAutoPlaying(true)
+    playLetter(activeLetter)
+  }
+
+  function playNextAutoLetter() {
+    if (!isAutoPlaying) return
+    const nextLetter = category.letters[activeLetterIndex + 1]
+    if (nextLetter) playLetter(nextLetter)
+    else setIsAutoPlaying(false)
   }
 
   function playLetter(letter) {
@@ -364,19 +343,36 @@ function App() {
     playAudio(letter)
   }
 
+  function navigateLetter(direction) {
+    const activeIndex = category.letters.findIndex((letter) => letter.id === activeLetterId)
+    const nextLetter = category.letters[activeIndex + direction]
+    if (nextLetter) playLetter(nextLetter)
+  }
+
   function selectCategory(id) {
     const nextCategory = categories.find((item) => item.id === id)
+    stopAutoPlay()
     setAudioError('')
     setSoundPulse(0)
     setActiveCategoryId(id)
     setActiveLetterId(nextCategory.letters[0].id)
     setBestScore(readScore(`tamil-best-score-${id}`))
-    setQuiz(makeQuiz(nextCategory.letters, quiz.mode))
+    const nextQuiz = makeQuiz(nextCategory.letters, quiz.mode)
+    setQuiz(nextQuiz)
+    if (view === 'practice' && nextQuiz.mode === 'sound') playAudio(nextQuiz.questions[0].answer)
   }
 
   function selectPracticeMode(mode) {
     setAudioError('')
-    setQuiz(makeQuiz(category.letters, mode))
+    const nextQuiz = makeQuiz(category.letters, mode)
+    setQuiz(nextQuiz)
+    if (mode === 'sound') playAudio(nextQuiz.questions[0].answer)
+  }
+
+  function openPractice() {
+    stopAutoPlay()
+    setView('practice')
+    if (quiz.mode === 'sound' && !quiz.finished) playAudio(question.answer)
   }
 
   function markLessonComplete() {
@@ -422,10 +418,13 @@ function App() {
       questionIndex: quiz.questionIndex + 1,
       selectedId: null,
     })
+    if (quiz.mode === 'sound') playAudio(quiz.questions[quiz.questionIndex + 1].answer)
   }
 
   function restartQuiz() {
-    setQuiz(makeQuiz(category.letters, quiz.mode))
+    const nextQuiz = makeQuiz(category.letters, quiz.mode)
+    setQuiz(nextQuiz)
+    if (view === 'practice' && nextQuiz.mode === 'sound') playAudio(nextQuiz.questions[0].answer)
   }
 
   function handleCategoryKeyDown(event, index) {
@@ -447,10 +446,17 @@ function App() {
       <audio
         ref={audioRef}
         preload="none"
-        onError={() => setAudioError('Could not load this letter audio. · இந்த எழுத்தின் ஒலியை ஏற்ற முடியவில்லை.')}
+        onEnded={playNextAutoLetter}
+        onError={() => {
+          setAudioError('Could not load this letter audio. · இந்த எழுத்தின் ஒலியை ஏற்ற முடியவில்லை.')
+          setIsAutoPlaying(false)
+        }}
       />
       <header className="site-header">
-        <a className="brand" href="#top" onClick={() => setView('learn')}>
+        <a className="brand" href="#top" onClick={() => {
+          stopAutoPlay()
+          setView('learn')
+        }}>
           <span className="brand-mark" lang="ta">அ</span>
           <span>
             <strong>தமிழ் / Tamil</strong>
@@ -461,21 +467,27 @@ function App() {
           <button
             className={view === 'learn' ? 'nav-link active' : 'nav-link'}
             type="button"
-            onClick={() => setView('learn')}
+            onClick={() => {
+              stopAutoPlay()
+              setView('learn')
+            }}
           >
             Learn <span lang="ta">கற்க</span>
           </button>
           <button
             className={view === 'write' ? 'nav-link active' : 'nav-link'}
             type="button"
-            onClick={() => setView('write')}
+            onClick={() => {
+              stopAutoPlay()
+              setView('write')
+            }}
           >
             Write <span lang="ta">எழுது</span>
           </button>
           <button
             className={view === 'practice' ? 'nav-link active' : 'nav-link'}
             type="button"
-            onClick={() => setView('practice')}
+            onClick={openPractice}
           >
             Practice <span lang="ta">பயிற்சி</span>
           </button>
@@ -506,7 +518,7 @@ function App() {
               <button type="button" aria-pressed={view === 'write'} className={view === 'write' ? 'mode-button selected' : 'mode-button'} onClick={() => setView('write')}>
                 Write · எழுது
               </button>
-              <button type="button" aria-pressed={view === 'practice'} className={view === 'practice' ? 'mode-button selected' : 'mode-button'} onClick={() => setView('practice')}>
+              <button type="button" aria-pressed={view === 'practice'} className={view === 'practice' ? 'mode-button selected' : 'mode-button'} onClick={openPractice}>
                 Practice · பயிற்சி <span aria-hidden="true">↗</span>
               </button>
             </div>
@@ -570,6 +582,19 @@ function App() {
                     )
                   })}
                 </div>
+                {view === 'learn' && (
+                  <div className="letter-navigation" aria-label="Navigate letters">
+                    <button type="button" className="clear-button" onClick={() => navigateLetter(-1)} disabled={activeLetterIndex === 0}>
+                      ← Previous · முன்னது
+                    </button>
+                    <button type="button" className="clear-button" onClick={() => navigateLetter(1)} disabled={activeLetterIndex === category.letters.length - 1}>
+                      Next · அடுத்து →
+                    </button>
+                    <button type="button" className="clear-button" onClick={toggleAutoPlay} aria-pressed={isAutoPlaying}>
+                      {isAutoPlaying ? 'Stop · நிறுத்து' : 'Auto play · தானியங்கு'}
+                    </button>
+                  </div>
+                )}
                 <div className={audioError ? 'audio-hint error' : 'audio-hint'} aria-live="polite">
                   <span>{audioError || 'Choose a letter to hear its pronunciation. · எழுத்தின் ஒலியைக் கேட்கத் தேர்ந்தெடுக்கவும்.'}</span>
                   {audioError && (
@@ -592,7 +617,14 @@ function App() {
                   <p className="write-letter-name">
                     <strong lang="ta">{activeLetter.glyph}</strong> {activeLetter.title} · {activeLetter.roman}
                   </p>
-                  <TraceCanvas key={activeLetter.id} glyph={activeLetter.glyph} />
+                  <TraceCanvas
+                    key={activeLetter.id}
+                    glyph={activeLetter.glyph}
+                    onPrevious={() => navigateLetter(-1)}
+                    onNext={() => navigateLetter(1)}
+                    hasPrevious={activeLetterIndex > 0}
+                    hasNext={activeLetterIndex < category.letters.length - 1}
+                  />
                   <ol className="write-steps">
                     {writingSteps[activeLetter.id].en.map((step, index) => (
                       <li key={step}>
