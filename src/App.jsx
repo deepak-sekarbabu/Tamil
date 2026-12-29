@@ -14,6 +14,7 @@ const practiceModes = [
   { id: 'sound', title: 'Hear a sound', tamilTitle: 'ஒலியைக் கேள்' },
   { id: 'sequence', title: 'Fill the blank', tamilTitle: 'விடுபட்ட எழுத்து' },
   { id: 'match', title: 'Match letters', tamilTitle: 'எழுத்தைப் பொருத்து' },
+  { id: 'write', title: 'Write letters', tamilTitle: 'எழுத்துகளை எழுதுக' },
 ]
 
 function readCompletedLessons() {
@@ -99,7 +100,7 @@ function useCanvasDrawing({ canvasRef, disabled = false, lineWidth, color, onStr
 
 function makeQuiz(letters, mode = 'sound') {
   return {
-    questions: Array.from({ length: 5 }, () =>
+    questions: mode === 'write' ? [] : Array.from({ length: 5 }, () =>
       mode === 'sequence' ? createSequenceQuestion(letters) : createQuizQuestion(letters),
     ),
     questionIndex: 0,
@@ -279,6 +280,51 @@ function QuizWritingAnswer({ glyph, onSubmit }) {
       </div>
       {score !== null && <p className="quiz-writing-score" aria-live="polite">Writing match: {score}/100 · 60 needed to count correct</p>}
       {submitted && score >= writingQuizPassScore && <ConfettiBurst />}
+    </div>
+  )
+}
+
+function LetterWritingBox({ letter }) {
+  const canvasRef = useRef(null)
+  const drawing = useCanvasDrawing({
+    canvasRef,
+    lineWidth: 6,
+    color: defaultPenColor,
+    onStrokeEnd: () => {},
+  })
+
+  return (
+    <div className="letter-writing-cell">
+      <div className="letter-writing-box">
+        <canvas
+          ref={canvasRef}
+          width="120"
+          height="120"
+          role="img"
+          aria-label={`Write ${letter.glyph} in the box`}
+          {...drawing}
+        />
+      </div>
+    </div>
+  )
+}
+
+function LetterWritingPractice({ letters }) {
+  const [clearKey, setClearKey] = useState(0)
+
+  return (
+    <div className="letter-writing-practice">
+      <p className="quiz-prompt">Write the letters from memory, one in each box · ஒவ்வொரு பெட்டியிலும் எழுத்துகளை நினைவிலிருந்து எழுதுங்கள்.</p>
+      <div className="letter-writing-grid">
+        {letters.map((letter) => (
+          <LetterWritingBox key={`${clearKey}-${letter.id}`} letter={letter} />
+        ))}
+      </div>
+      <div className="letter-writing-actions">
+        <button type="button" className="clear-button" onClick={() => setClearKey((key) => key + 1)}>
+          Clear all · அனைத்தையும் அழி
+        </button>
+      </div>
     </div>
   )
 }
@@ -688,7 +734,11 @@ function App() {
                   </button>
                 ))}
               </div>
-              {!quiz.finished ? (
+              {quiz.mode === 'write' ? (
+                <div className="quiz-main letter-writing-main" key={`${quiz.mode}-${category.id}`}>
+                  <LetterWritingPractice letters={category.letters} />
+                </div>
+              ) : !quiz.finished ? (
                 <>
                   <div className="quiz-main" key={`${quiz.mode}-${quiz.questionIndex}`}>
                     <div className="quiz-progress-row">

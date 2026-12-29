@@ -947,7 +947,7 @@
 
 .quiz-modes {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-column: 1 / -1;
   gap: 7px;
   margin-bottom: 20px;
@@ -985,6 +985,42 @@
   border-color: #8fa080;
   background: #eff3e8;
   box-shadow: inset 0 0 0 1px #8fa080;
+}
+
+.letter-writing-main {
+  max-width: none;
+  grid-column: 1 / -1;
+}
+
+.letter-writing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 10px;
+}
+
+.letter-writing-box {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px dashed #cfd8c6;
+  border-radius: 5px;
+  background: #fbfaf6;
+}
+
+.letter-writing-box canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.letter-writing-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
 }
 
 .quiz-progress-row {
@@ -1615,6 +1651,10 @@ a:focus-visible {
     grid-template-columns: 1fr;
     gap: 22px;
     padding: 17px;
+  }
+
+  .quiz-modes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .quiz-side-card {
