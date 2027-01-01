@@ -647,12 +647,10 @@
 @keyframes glyph-arrive {
   from {
     opacity: 0.45;
-    clip-path: inset(10% 0 0 0);
     transform: translateY(4px) scale(0.97);
   }
   to {
     opacity: 1;
-    clip-path: inset(0);
     transform: none;
   }
 }
@@ -705,6 +703,7 @@
   container-type: inline-size;
   margin: 10px auto 0;
   overflow: hidden;
+  touch-action: none;
   border: 1px dashed #cfd8c6;
   border-radius: 6px;
   background: #fbfaf6;
