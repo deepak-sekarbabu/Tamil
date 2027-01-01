@@ -1,16 +1,16 @@
 :root {
-  --ink: #252d27;
-  --green: #355b4b;
-  --green-dark: #28483a;
-  --green-light: #5a745d;
-  --muted: #64675e;
-  --line: #e8e6dc;
+  --ink: #29324d;
+  --green: #6754c7;
+  --green-dark: #5040ad;
+  --green-light: #806cdd;
+  --muted: #686d82;
+  --line: #e7e3f0;
   --serif: Georgia, 'Times New Roman', serif;
   --sans: 'Segoe UI', Arial, sans-serif;
   --tamil: 'Nirmala UI', Latha, 'Arial Unicode MS', sans-serif;
 
   color: var(--ink);
-  background: #f7f6f1;
+  background: #fffaf3;
   font-family: var(--sans);
   font-size: 14px;
   font-synthesis: none;
